@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="description" content="GeoCLIP: Finde heraus, wo ein Foto aufgenommen wurde – mit KI-Standortschätzung auf einer Karte." />
+  <title>GeoCLIP – Wo wurde dieses Foto aufgenommen?</title>
+  <link rel="icon" href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'&gt;&lt;text y='.9em' font-size='90'&gt;🌍&lt;/text&gt;&lt;/svg&gt;" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">🌍</span>
+      <div>
+        <h1>GeoCLIP</h1>
+        <p class="tagline">Wo wurde dieses Foto aufgenommen?</p>
+      </div>
+    </div>
+    <button type="button" id="backendBtn" class="btn btn-ghost btn-sm" title="Backend-URL ändern">
+      <span class="status-dot" id="backendDot" aria-hidden="true"></span>
+      <span id="backendBtnLabel">Backend-URL ändern</span>
+    </button>
+  </header>
+  <main class="layout">
+    <section class="card input-card" aria-labelledby="inputTitle">
+      <h2 id="inputTitle" class="card-title">1 · Bild einfügen</h2>
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Bild hierher ziehen, Datei auswählen oder mit Strg+V einfügen">
+        <div id="dropzoneEmpty" class="dropzone-empty">
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <path d="M21 15l-5-5L5 21"></path>
+            </svg>
+          </div>
+          <p class="dropzone-title">Bild hierher ziehen</p>
+          <p class="dropzone-sub">oder eine der Optionen unten nutzen</p>
+          <p class="dropzone-hint">JPG, PNG, WEBP, HEIC · auch <kbd>Strg</kbd>+<kbd>V</kbd> / <kbd>⌘</kbd>+<kbd>V</kbd></p>
+        </div>
+        <div id="previewWrap" class="preview-wrap" hidden>
+          <img id="previewImg" alt="Vorschau des ausgewählten Bildes" />
+          <div id="previewFallback" class="preview-fallback" hidden>
+            <span aria-hidden="true">🖼️</span>
+            <span id="previewFallbackText">Vorschau nicht möglich – das Bild wird trotzdem analysiert.</span>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp" hidden />
+      <div class="btn-row">
+        <button type="button" id="chooseBtn" class="btn btn-secondary">📁 Datei auswählen</button>
+        <button type="button" id="pasteBtn" class="btn btn-secondary">📋 Aus Zwischenablage einfügen</button>
+      </div>
+      <div id="fileMeta" class="file-meta" hidden>
+        <span id="fileName" class="file-name"></span>
+        <button type="button" id="clearBtn" class="btn btn-ghost btn-sm">✕ Bild entfernen</button>
+      </div>
+      <h2 class="card-title spaced">2 · Einstellungen</h2>
+      <div class="settings-row">
+        <label for="topK" class="label">Anzahl Vorschläge</label>
+        <div class="segmented" role="radiogroup" aria-label="Anzahl Vorschläge">
+          <label><input type="radio" name="topk" value="5" checked /><span>Top 5</span></label>
+          <label><input type="radio" name="topk" value="10" /><span>Top 10</span></label>
+          <label><input type="radio" name="topk" value="15" /><span>Top 15</span></label>
+        </div>
+        <select id="topK" hidden aria-hidden="true">
+          <option value="5" selected>Top 5</option>
+          <option value="10">Top 10</option>
+          <option value="15">Top 15</option>
+        </select>
+      </div>
+      <button type="button" id="analyzeBtn" class="btn btn-primary btn-block" disabled>
+        <span id="analyzeLabel">Standort schätzen</span>
+      </button>
+      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+    </section>
+    <section class="card results-card" aria-labelledby="resultsTitle">
+      <div class="results-head">
+        <h2 id="resultsTitle" class="card-title">3 · Ergebnisse</h2>
+        <span id="resultsMeta" class="results-meta"></span>
+      </div>
+      <div id="map" class="map" aria-label="Karte mit den geschätzten Standorten"></div>
+      <div id="resultsEmpty" class="results-empty">
+        <p>Noch keine Ergebnisse. Füge links ein Bild ein und klicke auf <strong>„Standort schätzen“</strong>.</p>
+      </div>
+      <ol id="resultsList" class="results-list" aria-label="Rangliste der Standortvorschläge"></ol>
+      <p class="disclaimer">
+        Hinweis: GeoCLIP schätzt anhand von 100.000 Referenzpunkten weltweit. Die Prozentwerte verteilen sich
+        auf alle diese Punkte – schon wenige Prozent sind ein starkes Signal. Die Treffer sind gute
+        Ausgangspunkte für die weitere Suche, aber keine Garantie für den exakten Ort.
+      </p>
+    </section>
+  </main>
+  <footer class="footer">
+    GeoCLIP-Modell: <a href="https://github.com/VicenteVivan/geo-clip" target="_blank" rel="noopener">VicenteVivan/geo-clip</a>
+    · Karte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende
+    · Ortsnamen: Nominatim
+  </footer>
+  <dialog id="backendDialog" class="dialog">
+    <form method="dialog" id="backendForm" class="dialog-body">
+      <h2>Backend-URL</h2>
+      <p class="dialog-text">
+        Trage hier die öffentliche URL deines Hugging Face Space ein, z.&nbsp;B.
+        <code>https://deinname-geoclip-api.hf.space</code>. Die URL wird nur in diesem Browser gespeichert.
+      </p>
+      <label for="backendInput" class="label">Hugging-Face-Space-URL</label>
+      <input type="url" id="backendInput" class="input" placeholder="https://deinname-geoclip-api.hf.space"
+             autocomplete="off" spellcheck="false" inputmode="url" />
+      <div id="backendTestResult" class="test-result" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" id="backendTestBtn" class="btn btn-secondary">Verbindung testen</button>
+        <span class="spacer"></span>
+        <button type="button" id="backendCancelBtn" class="btn btn-ghost">Abbrechen</button>
+        <button type="button" id="backendSaveBtn" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
